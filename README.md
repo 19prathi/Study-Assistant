@@ -1,6 +1,6 @@
 # Study Assistant
 
-A local-first web app where students upload study PDFs and past question papers, ask questions with page-level citations, draft 2/5/10-mark exam answers, analyze repeated topics across papers, generate a day-wise study plan, and practice viva oral exams. Powered by FastAPI, Bootstrap 5, `pypdf`, `numpy`, and the Gemini API (`google-genai`).
+A web app where students upload study PDFs and past question papers, ask questions with page-level citations, draft 2/5/10-mark exam answers, analyze repeated topics across papers, generate a day-wise study plan, and practice viva oral exams. Powered by FastAPI, Bootstrap 5, `pypdf`, `numpy`, Vercel Blob (`vercel-blob`), and the Gemini API (`google-genai`).
 
 ## Features
 
@@ -16,31 +16,34 @@ A local-first web app where students upload study PDFs and past question papers,
 
 ```text
 study-assistant/
-  main.py            # FastAPI routes, validation, error handling, static file serving
-  pdf_utils.py       # pypdf page extraction and 800-word / 100-word overlap chunking
-  rag.py             # Local JSON persistence (data/) and numpy cosine similarity retrieval
+  main.py            # FastAPI routes, OIDC header middleware, validation, static file serving
+  pdf_utils.py       # In-memory pypdf page extraction and 800-word / 100-word overlap chunking
+  rag.py             # Private Vercel Blob storage (pdfs/, metadata/, texts/, index/) + numpy cosine retrieval
   gemini.py          # google-genai SDK wrapper (text, JSON, and embeddings)
   prompts.py         # Prompt templates for QA, exam answers, paper analysis, planner, viva
-  data/              # Uploaded PDFs, extracted page texts, and vector index JSON (gitignored)
+  api/
+    blob-upload.js   # Node.js serverless endpoint issuing scoped presigned PUT URLs for >4 MB PDFs
   static/
     index.html       # Single-page Bootstrap 5 interface with collapsible sidebar
-    app.js           # Client state, safe HTML escaping, and API integration
+    app.js           # Client state, safe HTML escaping, direct-to-Blob upload for >4 MB, API calls
     style.css        # Minimal layout and monochrome theme overrides
-  requirements.txt
+  vercel.json        # Routes /api/blob-upload -> Node, /static -> static CDN, /* -> FastAPI
+  package.json       # @vercel/blob dependency for api/blob-upload.js
+  requirements.txt   # Python dependencies including vercel-blob
   .env.example
   .gitignore
   README.md
 ```
 
-### RAG Flow
+### Storage & RAG Flow
 
-1. Extract text page by page from uploaded PDFs via `pypdf`.
-2. Split each page into chunks of up to 800 words with 100-word overlap, preserving `filename` and `page`.
-3. Embed chunks with `GEMINI_EMBED_MODEL` and persist them in `data/index.json`.
-4. On `/api/ask` or `/api/answer`, embed the query, compute cosine similarity with `numpy`, and select the top 5 chunks.
-5. Pass those chunks and the prompt to `GEMINI_MODEL` and return the response alongside deduplicated `(filename, page)` sources.
+1. PDFs `<= 4 MB` upload to `POST /api/documents`; PDFs `> 4 MB` (up to `10 MB`) obtain a scoped presigned `PUT` URL from `POST /api/blob-upload`, upload directly to private Vercel Blob (`pdfs/{id}/{filename}`), and finalize via `POST /api/documents/ingest`.
+2. `pypdf` extracts text page by page from PDF bytes in memory (no `/var/task/data` or `/tmp` writes).
+3. Text is split into ~800-word chunks with 100-word overlap, preserving `filename` and `page`.
+4. Chunks are embedded with `GEMINI_EMBED_MODEL` and stored per document in private Vercel Blob (`metadata/{id}.json`, `texts/{id}.json`, `index/{id}.json`).
+5. On `/api/ask` or `/api/answer`, the query is embedded, compared with `numpy` cosine similarity across indexed chunks, and the top 5 chunks are sent to `GEMINI_MODEL`.
 
-## Setup
+## Local Setup
 
 1. Create and activate a virtual environment:
 
@@ -60,13 +63,16 @@ study-assistant/
 
 3. Configure environment variables:
 
-   Copy `.env.example` to `.env` and set your Gemini API key:
+   Copy `.env.example` to `.env`:
 
    ```env
    GEMINI_API_KEY=your_actual_api_key
    GEMINI_MODEL=gemini-3.5-flash-lite
    GEMINI_EMBED_MODEL=gemini-embedding-001
+   BLOB_READ_WRITE_TOKEN=your_vercel_blob_rw_token
    ```
+
+   *(If `BLOB_READ_WRITE_TOKEN` is omitted locally, `rag.py` falls back to local `data/` JSON for offline development; on Vercel, Blob storage is always required.)*
 
 4. Run the application:
 
@@ -76,12 +82,24 @@ study-assistant/
 
    Open `http://127.0.0.1:8000` in your browser.
 
+## Vercel Deployment
+
+1. Connect the private Vercel Blob Store (`study-assistant-blob`) to your Vercel project (`study-assistant`).
+2. Ensure Vercel Project Environment Variables include:
+   - `GEMINI_API_KEY`
+   - `GEMINI_MODEL=gemini-3.5-flash-lite`
+   - `GEMINI_EMBED_MODEL=gemini-embedding-001`
+   - `BLOB_STORE_ID` (with OIDC enabled in Vercel Project Settings -> Security) and/or `BLOB_READ_WRITE_TOKEN`.
+3. Deploy via Git push or `vercel --prod`.
+
 ## API Endpoints
 
 | Route | Method | Input | Output |
 |---|---|---|---|
 | `/api/documents` | `GET` | None | `{ "documents": [...] }` |
 | `/api/documents` | `POST` | Multipart `file` (PDF), `type` (`notes` \| `paper`) | Document metadata |
+| `/api/blob-upload` | `POST` | `{ "filename": "...", "size": ..., "type": "..." }` | Presigned private `PUT` URL & headers |
+| `/api/documents/ingest` | `POST` | `{ "doc_id": "...", "pathname": "...", "filename": "...", "type": "..." }` | Document metadata |
 | `/api/documents/{id}/pages` | `GET` | Path `id` | Document metadata and extracted pages |
 | `/api/documents/{id}` | `DELETE` | Path `id` | `{ "success": true, "id": "..." }` |
 | `/api/ask` | `POST` | `{ "question": "..." }` | `{ "answer": "...", "sources": [...] }` |

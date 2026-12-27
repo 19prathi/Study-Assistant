@@ -379,6 +379,71 @@
     });
 
     // Document Upload
+    const DIRECT_BLOB_THRESHOLD_BYTES = 4 * 1024 * 1024;
+
+    async function uploadViaMultipart(file, docType) {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("type", docType);
+      return apiRequest("/api/documents", {
+        method: "POST",
+        body: formData,
+      });
+    }
+
+    async function uploadViaPresignedBlob(file, docType) {
+      const prepResponse = await fetch("/api/blob-upload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          filename: file.name,
+          size: file.size,
+          type: docType,
+        }),
+      });
+
+      if (prepResponse.status === 404) {
+        return uploadViaMultipart(file, docType);
+      }
+
+      let prepData = {};
+      try {
+        prepData = await prepResponse.json();
+      } catch (_err) {
+        prepData = {};
+      }
+      if (!prepResponse.ok) {
+        throw new Error(prepData.error || `Upload preparation failed (${prepResponse.status}).`);
+      }
+
+      const putResponse = await fetch(prepData.presigned_url, {
+        method: "PUT",
+        headers: prepData.headers || {},
+        body: file,
+      });
+      if (!putResponse.ok) {
+        let putErrText = "";
+        try {
+          const putJson = await putResponse.json();
+          putErrText = putJson.error?.message || putJson.error || "";
+        } catch (_err) {
+          putErrText = "";
+        }
+        throw new Error(putErrText || `Direct Blob upload failed (${putResponse.status}).`);
+      }
+
+      return apiRequest("/api/documents/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          doc_id: prepData.doc_id,
+          pathname: prepData.pathname,
+          filename: prepData.filename,
+          type: prepData.type,
+        }),
+      });
+    }
+
     document.getElementById("upload-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       clearAlert();
@@ -400,16 +465,12 @@
         return;
       }
 
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("type", typeSelect.value);
-
       setButtonLoading(btn, true, "Uploading & indexing...", "Upload PDF");
       try {
-        const uploaded = await apiRequest("/api/documents", {
-          method: "POST",
-          body: formData,
-        });
+        const uploaded =
+          file.size > DIRECT_BLOB_THRESHOLD_BYTES
+            ? await uploadViaPresignedBlob(file, typeSelect.value)
+            : await uploadViaMultipart(file, typeSelect.value);
         fileInput.value = "";
         await loadDocuments();
         showAlert(`Uploaded "${uploaded.filename}" (${uploaded.page_count} pages, ${uploaded.chunk_count} chunks).`, "success");

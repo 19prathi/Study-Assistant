@@ -1,5 +1,6 @@
 """FastAPI application and API routes for Study Assistant."""
 
+import asyncio
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -9,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from vercel.headers import HeadersContext
 
 from gemini import GeminiServiceError, generate_json, generate_text, get_model_names
 from pdf_utils import MAX_PDF_BYTES
@@ -21,12 +23,14 @@ from prompts import (
     VIVA_QUESTION_PROMPT,
 )
 from rag import (
+    StorageServiceError,
     deduplicate_sources,
     delete_document,
     format_chunks_for_prompt,
     get_document,
     get_document_chunks,
     get_document_pages,
+    ingest_uploaded_pdf,
     list_documents,
     retrieve_top_chunks,
     save_and_index_pdf,
@@ -36,6 +40,17 @@ BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 
 app = FastAPI(title="Study Assistant", version="1.0.0")
+
+
+@app.middleware("http")
+async def vercel_headers_middleware(request: Request, call_next):
+    with HeadersContext(dict(request.headers)).use():
+        return await call_next(request)
+
+
+@app.exception_handler(StorageServiceError)
+async def storage_error_handler(_request: Request, exc: StorageServiceError):
+    return JSONResponse(status_code=exc.status_code, content={"error": exc.message})
 
 
 @app.exception_handler(GeminiServiceError)
@@ -68,6 +83,13 @@ async def unhandled_exception_handler(_request: Request, exc: Exception):
         status_code=500,
         content={"error": f"Internal server error: {exc}"},
     )
+
+
+class IngestRequest(BaseModel):
+    doc_id: str
+    pathname: str
+    filename: str
+    type: str = "notes"
 
 
 class AskRequest(BaseModel):
@@ -108,15 +130,15 @@ async def health():
 
 @app.get("/api/documents")
 async def api_list_documents():
-    return {"documents": list_documents()}
+    return {"documents": await list_documents()}
 
 
 @app.get("/api/documents/{doc_id}/pages")
 async def api_get_document_pages(doc_id: str):
-    doc = get_document(doc_id)
+    doc = await get_document(doc_id)
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found.")
-    pages = get_document_pages(doc_id)
+    pages = await get_document_pages(doc_id)
     return {"document": doc, "pages": pages}
 
 
@@ -140,16 +162,31 @@ async def api_upload_document(
         raise HTTPException(status_code=400, detail="PDF file exceeds the 10 MB size limit.")
 
     try:
-        record = save_and_index_pdf(filename=filename, content=content, doc_type=doc_type)
+        record = await save_and_index_pdf(filename=filename, content=content, doc_type=doc_type)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return record
 
 
+@app.post("/api/documents/ingest")
+async def api_ingest_document(payload: IngestRequest):
+    doc_type = payload.type.strip().lower()
+    try:
+        record = await ingest_uploaded_pdf(
+            doc_id=payload.doc_id,
+            blob_pathname=payload.pathname.strip(),
+            filename=payload.filename.strip(),
+            doc_type=doc_type,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return record
+
+
 @app.delete("/api/documents/{doc_id}")
 async def api_delete_document(doc_id: str):
-    deleted = delete_document(doc_id)
+    deleted = await delete_document(doc_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Document not found.")
     return {"success": True, "id": doc_id}
@@ -161,7 +198,7 @@ async def api_ask(payload: AskRequest):
     if not question:
         raise HTTPException(status_code=400, detail="Please enter a question.")
 
-    chunks = retrieve_top_chunks(query=question, top_k=5)
+    chunks = await retrieve_top_chunks(query=question, top_k=5)
     if not chunks:
         raise HTTPException(
             status_code=400,
@@ -172,7 +209,7 @@ async def api_ask(payload: AskRequest):
         chunks=format_chunks_for_prompt(chunks),
         question=question,
     )
-    answer = generate_text(prompt)
+    answer = await asyncio.to_thread(generate_text, prompt)
 
     not_found = "not found in your documents" in answer.lower()
     sources = [] if not_found else deduplicate_sources(chunks)
@@ -187,7 +224,7 @@ async def api_answer(payload: AnswerRequest):
     if payload.marks not in (2, 5, 10):
         raise HTTPException(status_code=400, detail="Marks must be 2, 5, or 10.")
 
-    chunks = retrieve_top_chunks(query=question, top_k=5)
+    chunks = await retrieve_top_chunks(query=question, top_k=5)
     if not chunks:
         raise HTTPException(
             status_code=400,
@@ -199,7 +236,7 @@ async def api_answer(payload: AnswerRequest):
         chunks=format_chunks_for_prompt(chunks),
         question=question,
     )
-    answer = generate_text(prompt)
+    answer = await asyncio.to_thread(generate_text, prompt)
 
     not_found = "not found in your documents" in answer.lower()
     sources = [] if not_found else deduplicate_sources(chunks)
@@ -281,10 +318,10 @@ async def api_analyze(payload: AnalyzeRequest):
 
     paper_sections: list[str] = []
     for pid in paper_ids:
-        doc = get_document(pid)
+        doc = await get_document(pid)
         if not doc:
             raise HTTPException(status_code=404, detail=f"Paper '{pid}' not found.")
-        pages = get_document_pages(pid)
+        pages = await get_document_pages(pid)
         if not pages:
             raise HTTPException(
                 status_code=400,
@@ -295,7 +332,7 @@ async def api_analyze(payload: AnalyzeRequest):
 
     combined_text = "\n\n".join(paper_sections)
     prompt = PAPER_ANALYSIS_PROMPT.format(text=combined_text)
-    raw_json = generate_json(prompt)
+    raw_json = await asyncio.to_thread(generate_json, prompt)
     return _validate_analysis_json(raw_json)
 
 
@@ -396,7 +433,7 @@ async def api_plan(payload: PlanRequest):
         hours=payload.hours,
         topics=", ".join(topics_list),
     )
-    raw_json = generate_json(prompt)
+    raw_json = await asyncio.to_thread(generate_json, prompt)
     plan = _validate_plan_json(raw_json, exam_date=exam_date)
 
     return {
@@ -408,15 +445,14 @@ async def api_plan(payload: PlanRequest):
 
 @app.post("/api/viva/question")
 async def api_viva_question(payload: VivaQuestionRequest):
-    doc = get_document(payload.document_id.strip())
+    doc = await get_document(payload.document_id.strip())
     if not doc:
         raise HTTPException(status_code=404, detail="Selected document was not found.")
 
-    chunks = get_document_chunks(doc["id"])
+    chunks = await get_document_chunks(doc["id"])
     if not chunks:
         raise HTTPException(status_code=400, detail="Selected document has no indexed chunks.")
 
-    # Rotate starting slice across chunks as more questions are asked
     asked = [q.strip() for q in payload.asked if q.strip()]
     start_idx = len(asked) % len(chunks)
     rotated = chunks[start_idx:] + chunks[:start_idx]
@@ -427,7 +463,7 @@ async def api_viva_question(payload: VivaQuestionRequest):
         asked=asked_str,
         chunks=format_chunks_for_prompt(selected_chunks),
     )
-    question = generate_text(prompt)
+    question = await asyncio.to_thread(generate_text, prompt)
     return {"question": question}
 
 
@@ -459,7 +495,7 @@ def _validate_viva_eval_json(data: Any) -> dict:
 
 @app.post("/api/viva/evaluate")
 async def api_viva_evaluate(payload: VivaEvaluateRequest):
-    doc = get_document(payload.document_id.strip())
+    doc = await get_document(payload.document_id.strip())
     if not doc:
         raise HTTPException(status_code=404, detail="Selected document was not found.")
 
@@ -470,20 +506,20 @@ async def api_viva_evaluate(payload: VivaEvaluateRequest):
     if not answer:
         raise HTTPException(status_code=400, detail="Please enter your answer.")
 
-    chunks = retrieve_top_chunks(
+    chunks = await retrieve_top_chunks(
         query=question,
         top_k=5,
         document_id=doc["id"],
     )
     if not chunks:
-        chunks = get_document_chunks(doc["id"])[:5]
+        chunks = (await get_document_chunks(doc["id"]))[:5]
 
     prompt = VIVA_EVALUATE_PROMPT.format(
         chunks=format_chunks_for_prompt(chunks),
         question=question,
         answer=answer,
     )
-    raw_json = generate_json(prompt)
+    raw_json = await asyncio.to_thread(generate_json, prompt)
     return _validate_viva_eval_json(raw_json)
 
 

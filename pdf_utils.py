@@ -1,5 +1,6 @@
 """PDF text extraction and word-based chunking utilities."""
 
+import io
 from pathlib import Path
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
@@ -16,15 +17,17 @@ def _clean_text(text: str) -> str:
     return "\n".join(line for line in lines if line).strip()
 
 
-def extract_pages(file_path: str | Path) -> tuple[int, list[dict]]:
-    """Extract text page by page from a PDF file.
+def extract_pages(source: bytes | bytearray | memoryview | str | Path) -> tuple[int, list[dict]]:
+    """Extract text page by page from PDF bytes or a file path.
 
     Returns (total_page_count, list of {"page": int, "text": str}).
     Raises ValueError if the PDF is invalid, encrypted, or has no extractable text.
     """
-    path = Path(file_path)
     try:
-        reader = PdfReader(str(path))
+        if isinstance(source, (bytes, bytearray, memoryview)):
+            reader = PdfReader(io.BytesIO(bytes(source)))
+        else:
+            reader = PdfReader(str(Path(source)))
     except (PdfReadError, Exception) as exc:
         raise ValueError(f"Could not read PDF file: {exc}") from exc
 
