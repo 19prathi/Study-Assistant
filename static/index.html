@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Study Assistant</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="/static/style.css" rel="stylesheet">
+</head>
+<body>
+  <!-- Mobile header -->
+  <header class="mobile-topbar d-md-none d-flex align-items-center justify-content-between px-3 py-2">
+    <span class="brand-title">Study Assistant</span>
+    <button
+      class="btn btn-sm btn-outline-secondary"
+      type="button"
+      data-bs-toggle="offcanvas"
+      data-bs-target="#mobileSidebar"
+      aria-controls="mobileSidebar"
+      aria-label="Open navigation"
+    >
+      Menu
+    </button>
+  </header>
+
+  <div class="app-shell d-flex">
+    <!-- Desktop Sidebar -->
+    <aside class="sidebar d-none d-md-flex flex-column justify-content-between">
+      <div>
+        <div class="sidebar-header d-flex align-items-center gap-2">
+          <span class="brand-mark">SA</span>
+          <span class="brand-title">Study Assistant</span>
+        </div>
+        <div class="sidebar-section-label">Workspace</div>
+        <nav class="nav flex-column sidebar-nav" id="desktop-nav">
+          <button type="button" class="nav-link active" data-view="dashboard">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
+            <span>Dashboard</span>
+          </button>
+          <button type="button" class="nav-link" data-view="documents">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 2h5.5L13 5.5V14H4V2z"/><path d="M9.5 2v3.5H13"/></svg>
+            <span>Documents</span>
+          </button>
+          <button type="button" class="nav-link" data-view="ask">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 3h11v8H6l-3.5 2.5V3z"/></svg>
+            <span>Ask</span>
+          </button>
+          <button type="button" class="nav-link" data-view="answers">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 4h10M3 8h10M3 12h6"/></svg>
+            <span>Answers</span>
+          </button>
+          <button type="button" class="nav-link" data-view="analyze">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 13V9M6.5 13V5M10.5 13V7M14 13V3"/></svg>
+            <span>Paper Analysis</span>
+          </button>
+          <button type="button" class="nav-link" data-view="planner">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="3" width="11" height="10.5" rx="1"/><path d="M2.5 6.5h11M5.5 2v2M10.5 2v2"/></svg>
+            <span>Study Planner</span>
+          </button>
+          <button type="button" class="nav-link" data-view="viva">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="5.5" r="2.5"/><path d="M3.5 13.5c.8-2.2 2.4-3.2 4.5-3.2s3.7 1 4.5 3.2"/></svg>
+            <span>Viva</span>
+          </button>
+        </nav>
+      </div>
+      <div class="sidebar-footer">
+        <div class="text-muted-xs">Local JSON storage</div>
+        <div class="text-muted-xs" id="model-badge">Gemini RAG</div>
+      </div>
+    </aside>
+
+    <!-- Mobile Offcanvas Sidebar -->
+    <div class="offcanvas offcanvas-start" tabindex="-1" id="mobileSidebar" aria-labelledby="mobileSidebarLabel">
+      <div class="offcanvas-header border-bottom">
+        <div class="d-flex align-items-center gap-2">
+          <span class="brand-mark">SA</span>
+          <span class="brand-title" id="mobileSidebarLabel">Study Assistant</span>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+      </div>
+      <div class="offcanvas-body p-2">
+        <nav class="nav flex-column sidebar-nav" id="mobile-nav">
+          <button type="button" class="nav-link active" data-view="dashboard"><span>Dashboard</span></button>
+          <button type="button" class="nav-link" data-view="documents"><span>Documents</span></button>
+          <button type="button" class="nav-link" data-view="ask"><span>Ask</span></button>
+          <button type="button" class="nav-link" data-view="answers"><span>Answers</span></button>
+          <button type="button" class="nav-link" data-view="analyze"><span>Paper Analysis</span></button>
+          <button type="button" class="nav-link" data-view="planner"><span>Study Planner</span></button>
+          <button type="button" class="nav-link" data-view="viva"><span>Viva</span></button>
+        </nav>
+      </div>
+    </div>
+
+    <!-- Main Workspace -->
+    <main class="main-content flex-grow-1">
+      <div id="global-alert" class="alert-banner d-none mb-3" role="alert"></div>
+
+      <!-- DASHBOARD VIEW -->
+      <section id="view-dashboard" class="view-section">
+        <div class="page-header d-flex align-items-center justify-content-between mb-3">
+          <h1 class="page-title mb-0">Dashboard</h1>
+          <button type="button" class="btn btn-black btn-sm" id="dash-upload-btn">Upload PDF</button>
+        </div>
+
+        <div class="row g-3 mb-3">
+          <div class="col-sm-4">
+            <div class="panel-card p-3">
+              <div class="stat-label">Study Notes</div>
+              <div class="stat-value" id="stat-notes">0</div>
+            </div>
+          </div>
+          <div class="col-sm-4">
+            <div class="panel-card p-3">
+              <div class="stat-label">Question Papers</div>
+              <div class="stat-value" id="stat-papers">0</div>
+            </div>
+          </div>
+          <div class="col-sm-4">
+            <div class="panel-card p-3">
+              <div class="stat-label">Indexed Pages</div>
+              <div class="stat-value" id="stat-pages">0</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-card p-3 mb-3">
+          <div class="section-heading mb-2">Shortcuts</div>
+          <div class="row g-2">
+            <div class="col-sm-6 col-lg-4">
+              <button type="button" class="shortcut-item w-100 text-start" data-view="documents">
+                <div class="shortcut-title">Documents</div>
+                <div class="shortcut-desc">Upload PDFs and inspect extracted pages</div>
+              </button>
+            </div>
+            <div class="col-sm-6 col-lg-4">
+              <button type="button" class="shortcut-item w-100 text-start" data-view="ask">
+                <div class="shortcut-title">Ask</div>
+                <div class="shortcut-desc">Query uploaded study material with citations</div>
+              </button>
+            </div>
+            <div class="col-sm-6 col-lg-4">
+              <button type="button" class="shortcut-item w-100 text-start" data-view="answers">
+                <div class="shortcut-title">Answers</div>
+                <div class="shortcut-desc">Draft 2, 5, or 10 mark exam answers</div>
+              </button>
+            </div>
+            <div class="col-sm-6 col-lg-4">
+              <button type="button" class="shortcut-item w-100 text-start" data-view="analyze">
+                <div class="shortcut-title">Paper Analysis</div>
+                <div class="shortcut-desc">Find repeated topics and important questions</div>
+              </button>
+            </div>
+            <div class="col-sm-6 col-lg-4">
+              <button type="button" class="shortcut-item w-100 text-start" data-view="planner">
+                <div class="shortcut-title">Study Planner</div>
+                <div class="shortcut-desc">Build a day-wise schedule before the exam</div>
+              </button>
+            </div>
+            <div class="col-sm-6 col-lg-4">
+              <button type="button" class="shortcut-item w-100 text-start" data-view="viva">
+                <div class="shortcut-title">Viva</div>
+                <div class="shortcut-desc">Practice oral questions with 0-10 scoring</div>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-card p-3">
+          <div class="section-heading mb-2">Uploaded Files</div>
+          <div id="dash-files-empty" class="empty-state">No files uploaded yet.</div>
+          <div class="table-responsive d-none" id="dash-files-wrap">
+            <table class="table table-sm clean-table mb-0">
+              <thead>
+                <tr>
+                  <th>File</th>
+                  <th>Type</th>
+                  <th>Pages</th>
+                  <th>Chunks</th>
+                </tr>
+              </thead>
+              <tbody id="dash-files-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- DOCUMENTS VIEW -->
+      <section id="view-documents" class="view-section d-none">
+        <form id="upload-form">
+          <div class="page-header d-flex align-items-center justify-content-between mb-3">
+            <h1 class="page-title mb-0">Documents</h1>
+            <button type="submit" class="btn btn-black btn-sm" id="upload-submit-btn">Upload PDF</button>
+          </div>
+
+          <div class="panel-card p-3 mb-3">
+            <div class="row g-3 align-items-end">
+              <div class="col-md-7">
+                <label for="pdf-file" class="form-label field-label">PDF File (max 10 MB, text-based)</label>
+                <input type="file" class="form-control form-control-sm" id="pdf-file" accept=".pdf,application/pdf" required>
+              </div>
+              <div class="col-md-5">
+                <label for="pdf-type" class="form-label field-label">Document Type</label>
+                <select class="form-select form-select-sm" id="pdf-type">
+                  <option value="notes">Study Notes</option>
+                  <option value="paper">Question Paper</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </form>
+
+        <div class="panel-card p-3 mb-3">
+          <div class="section-heading mb-2">Library</div>
+          <div id="docs-empty" class="empty-state">No documents uploaded yet.</div>
+          <div class="table-responsive d-none" id="docs-table-wrap">
+            <table class="table table-sm clean-table mb-0 align-middle">
+              <thead>
+                <tr>
+                  <th>File</th>
+                  <th>Type</th>
+                  <th>Size</th>
+                  <th>Pages</th>
+                  <th>Chunks</th>
+                  <th class="text-end">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="docs-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel-card p-3 d-none" id="pages-preview-card">
+          <div class="d-flex align-items-center justify-content-between mb-2">
+            <div class="section-heading mb-0" id="pages-preview-title">Extracted Text</div>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="pages-preview-close">Close</button>
+          </div>
+          <div id="pages-preview-body" class="pages-list"></div>
+        </div>
+      </section>
+
+      <!-- ASK VIEW -->
+      <section id="view-ask" class="view-section d-none">
+        <form id="ask-form">
+          <div class="page-header d-flex align-items-center justify-content-between mb-3">
+            <h1 class="page-title mb-0">Ask</h1>
+            <button type="submit" class="btn btn-black btn-sm" id="ask-submit-btn">Ask Question</button>
+          </div>
+
+          <div class="panel-card p-3 mb-3">
+            <label for="ask-input" class="form-label field-label">Question from your uploaded documents</label>
+            <textarea
+              class="form-control form-control-sm"
+              id="ask-input"
+              rows="3"
+              placeholder="Enter a question based on your study notes..."
+              required
+            ></textarea>
+          </div>
+        </form>
+
+        <div class="panel-card p-3" id="ask-result-card">
+          <div class="section-heading mb-2">Answer</div>
+          <div id="ask-empty" class="empty-state">Ask a question to get an answer with file and page citations.</div>
+          <div id="ask-result-content" class="d-none">
+            <div id="ask-answer-text" class="output-prose mb-3"></div>
+            <div id="ask-sources-wrap" class="d-none">
+              <div class="field-label mb-1">Sources</div>
+              <div id="ask-sources-list" class="d-flex flex-wrap gap-2"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ANSWERS VIEW -->
+      <section id="view-answers" class="view-section d-none">
+        <form id="answer-form">
+          <div class="page-header d-flex align-items-center justify-content-between mb-3">
+            <h1 class="page-title mb-0">Answers</h1>
+            <button type="submit" class="btn btn-black btn-sm" id="answer-submit-btn">Generate Answer</button>
+          </div>
+
+          <div class="panel-card p-3 mb-3">
+            <div class="row g-3">
+              <div class="col-md-9">
+                <label for="answer-input" class="form-label field-label">Exam Question</label>
+                <textarea
+                  class="form-control form-control-sm"
+                  id="answer-input"
+                  rows="3"
+                  placeholder="Enter the exam question..."
+                  required
+                ></textarea>
+              </div>
+              <div class="col-md-3">
+                <label for="answer-marks" class="form-label field-label">Marks</label>
+                <select class="form-select form-select-sm" id="answer-marks">
+                  <option value="2">2 Marks</option>
+                  <option value="5" selected>5 Marks</option>
+                  <option value="10">10 Marks</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </form>
+
+        <div class="panel-card p-3">
+          <div class="d-flex align-items-center justify-content-between mb-2">
+            <div class="section-heading mb-0">Generated Exam Answer</div>
+            <span class="badge-tag d-none" id="answer-marks-badge"></span>
+          </div>
+          <div id="answer-empty" class="empty-state">Enter a question and select mark weightage to draft an answer.</div>
+          <div id="answer-result-content" class="d-none">
+            <div id="answer-output-text" class="output-prose mb-3"></div>
+            <div id="answer-sources-wrap" class="d-none">
+              <div class="field-label mb-1">Sources</div>
+              <div id="answer-sources-list" class="d-flex flex-wrap gap-2"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PAPER ANALYSIS VIEW -->
+      <section id="view-analyze" class="view-section d-none">
+        <form id="analyze-form">
+          <div class="page-header d-flex align-items-center justify-content-between mb-3">
+            <h1 class="page-title mb-0">Paper Analysis</h1>
+            <button type="submit" class="btn btn-black btn-sm" id="analyze-submit-btn">Analyze Papers</button>
+          </div>
+
+          <div class="panel-card p-3 mb-3">
+            <div class="field-label mb-2">Select Question Papers</div>
+            <div id="analyze-papers-empty" class="empty-state">No question papers uploaded yet. Upload papers in Documents first.</div>
+            <div id="analyze-papers-list" class="d-flex flex-column gap-2"></div>
+          </div>
+        </form>
+
+        <div id="analyze-results" class="d-none">
+          <div class="panel-card p-3 mb-3">
+            <div class="section-heading mb-2">Topic Frequency</div>
+            <div class="table-responsive">
+              <table class="table table-sm clean-table mb-0 align-top">
+                <thead>
+                  <tr>
+                    <th>Topic</th>
+                    <th>Times Asked</th>
+                    <th>Total Marks</th>
+                    <th>Sample Questions</th>
+                  </tr>
+                </thead>
+                <tbody id="analyze-topics-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel-card p-3">
+            <div class="section-heading mb-2">Likely Important Questions</div>
+            <div class="table-responsive">
+              <table class="table table-sm clean-table mb-0 align-top">
+                <thead>
+                  <tr>
+                    <th>Question</th>
+                    <th>Topic</th>
+                    <th>Marks</th>
+                    <th>Reason</th>
+                  </tr>
+                </thead>
+                <tbody id="analyze-questions-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- STUDY PLANNER VIEW -->
+      <section id="view-planner" class="view-section d-none">
+        <form id="planner-form">
+          <div class="page-header d-flex align-items-center justify-content-between mb-3">
+            <h1 class="page-title mb-0">Study Planner</h1>
+            <button type="submit" class="btn btn-black btn-sm" id="planner-submit-btn">Generate Plan</button>
+          </div>
+
+          <div class="panel-card p-3 mb-3">
+            <div class="row g-3">
+              <div class="col-md-4">
+                <label for="plan-date" class="form-label field-label">Exam Date</label>
+                <input type="date" class="form-control form-control-sm" id="plan-date" required>
+              </div>
+              <div class="col-md-3">
+                <label for="plan-hours" class="form-label field-label">Hours per Day</label>
+                <input type="number" class="form-control form-control-sm" id="plan-hours" min="0.5" max="16" step="0.5" value="3" required>
+              </div>
+              <div class="col-md-12">
+                <label for="plan-topics" class="form-label field-label">Topics (comma or newline separated; put high-priority topics or paste from paper analysis)</label>
+                <textarea
+                  class="form-control form-control-sm"
+                  id="plan-topics"
+                  rows="3"
+                  placeholder="e.g. Normalization, Indexing, Transactions, Relational Algebra"
+                  required
+                ></textarea>
+              </div>
+            </div>
+          </div>
+        </form>
+
+        <div class="panel-card p-3">
+          <div class="section-heading mb-2">Day-Wise Plan</div>
+          <div id="plan-empty" class="empty-state">Enter your exam date, daily study hours, and topics to generate a schedule.</div>
+          <div class="table-responsive d-none" id="plan-table-wrap">
+            <table class="table table-sm clean-table mb-0 align-top">
+              <thead>
+                <tr>
+                  <th>Day</th>
+                  <th>Date</th>
+                  <th>Hours</th>
+                  <th>Topics</th>
+                  <th>Tasks</th>
+                </tr>
+              </thead>
+              <tbody id="plan-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIVA VIEW -->
+      <section id="view-viva" class="view-section d-none">
+        <div class="page-header d-flex align-items-center justify-content-between mb-3">
+          <h1 class="page-title mb-0">Viva</h1>
+          <button type="button" class="btn btn-black btn-sm" id="viva-primary-btn">Start Viva</button>
+        </div>
+
+        <!-- Viva Setup -->
+        <div class="panel-card p-3 mb-3" id="viva-setup-card">
+          <div class="row g-3">
+            <div class="col-md-8">
+              <label for="viva-doc-select" class="form-label field-label">Select Study Document</label>
+              <select class="form-select form-select-sm" id="viva-doc-select">
+                <option value="">No documents available</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label for="viva-count-select" class="form-label field-label">Questions</label>
+              <select class="form-select form-select-sm" id="viva-count-select">
+                <option value="3">3 Questions</option>
+                <option value="5" selected>5 Questions</option>
+                <option value="10">10 Questions</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Active Viva -->
+        <div id="viva-active-wrap" class="d-none">
+          <div class="panel-card p-3 mb-3">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+              <span class="field-label mb-0" id="viva-progress-label">Question 1 of 5</span>
+              <button type="button" class="btn btn-sm btn-outline-secondary" id="viva-end-btn">End Session</button>
+            </div>
+            <div id="viva-question-text" class="viva-question mb-3"></div>
+
+            <div id="viva-answer-box">
+              <label for="viva-answer-input" class="form-label field-label">Your Answer</label>
+              <textarea
+                class="form-control form-control-sm"
+                id="viva-answer-input"
+                rows="4"
+                placeholder="Write your viva answer here..."
+              ></textarea>
+            </div>
+          </div>
+
+          <div class="panel-card p-3 d-none" id="viva-feedback-card">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+              <div class="section-heading mb-0">Evaluation</div>
+              <span class="badge-tag" id="viva-score-badge">0 / 10</span>
+            </div>
+            <div class="mb-2">
+              <div class="field-label">What is correct</div>
+              <div id="viva-fb-correct" class="output-prose"></div>
+            </div>
+            <div class="mb-2">
+              <div class="field-label">What is missing</div>
+              <div id="viva-fb-missing" class="output-prose"></div>
+            </div>
+            <div>
+              <div class="field-label">Model answer</div>
+              <div id="viva-fb-model" class="output-prose"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Viva Summary -->
+        <div class="panel-card p-3 d-none" id="viva-summary-card">
+          <div class="d-flex align-items-center justify-content-between mb-3">
+            <div>
+              <div class="section-heading mb-0">Viva Summary</div>
+              <div class="text-muted-xs" id="viva-summary-doc"></div>
+            </div>
+            <div class="text-end">
+              <div class="stat-label">Total Score</div>
+              <div class="stat-value" id="viva-total-score">0 / 50</div>
+            </div>
+          </div>
+          <div id="viva-summary-list" class="d-flex flex-column gap-2"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
