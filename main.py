@@ -526,6 +526,11 @@ async def api_viva_evaluate(payload: VivaEvaluateRequest):
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
+@app.get("/favicon.ico", include_in_schema=False)
+async def serve_favicon():
+    return FileResponse(str(STATIC_DIR / "favicon.ico"), media_type="image/x-icon")
+
+
 @app.get("/")
 async def serve_index():
     return FileResponse(str(STATIC_DIR / "index.html"))
