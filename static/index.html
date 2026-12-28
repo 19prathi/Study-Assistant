@@ -462,31 +462,29 @@
             <div id="viva-question-text" class="viva-question mb-3"></div>
 
             <div id="viva-answer-box">
-              <label for="viva-answer-input" class="form-label field-label">Your Answer</label>
-              <textarea
-                class="form-control form-control-sm"
-                id="viva-answer-input"
-                rows="4"
-                placeholder="Write your viva answer here..."
-              ></textarea>
+              <div class="form-label field-label">Choose One Option</div>
+              <div id="viva-options-list" class="d-flex flex-column gap-2" role="radiogroup" aria-label="Viva answer options"></div>
             </div>
           </div>
 
           <div class="panel-card p-3 d-none" id="viva-feedback-card">
             <div class="d-flex align-items-center justify-content-between mb-2">
               <div class="section-heading mb-0">Evaluation</div>
-              <span class="badge-tag" id="viva-score-badge">0 / 10</span>
+              <div class="d-flex align-items-center gap-2">
+                <span class="badge-tag d-none" id="viva-status-badge"></span>
+                <span class="badge-tag" id="viva-score-badge">0 / 10</span>
+              </div>
             </div>
             <div class="mb-2">
-              <div class="field-label">What is correct</div>
+              <div class="field-label" id="viva-fb-correct-label">Result</div>
               <div id="viva-fb-correct" class="output-prose"></div>
             </div>
             <div class="mb-2">
-              <div class="field-label">What is missing</div>
+              <div class="field-label" id="viva-fb-missing-label">Details</div>
               <div id="viva-fb-missing" class="output-prose"></div>
             </div>
             <div>
-              <div class="field-label">Model answer</div>
+              <div class="field-label">Correct answer</div>
               <div id="viva-fb-model" class="output-prose"></div>
             </div>
           </div>

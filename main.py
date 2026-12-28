@@ -116,10 +116,18 @@ class VivaQuestionRequest(BaseModel):
     asked: list[str] = Field(default_factory=list)
 
 
+class VivaOption(BaseModel):
+    label: str
+    text: str
+
+
 class VivaEvaluateRequest(BaseModel):
     document_id: str
     question: str
     answer: str
+    options: list[VivaOption] = Field(default_factory=list)
+    correct_option: str | None = None
+    explanation: str | None = None
 
 
 @app.get("/api/health")
@@ -443,6 +451,58 @@ async def api_plan(payload: PlanRequest):
     }
 
 
+def _clean_option_text(text: str) -> str:
+    cleaned = str(text or "").strip()
+    if len(cleaned) >= 3 and cleaned[0].upper() in ("A", "B", "C", "D") and cleaned[1] in (".", ")", ":"):
+        cleaned = cleaned[2:].strip()
+    return cleaned
+
+
+def _validate_viva_question_json(data: Any) -> dict:
+    if not isinstance(data, dict):
+        raise GeminiServiceError("Viva question returned an unexpected format.", status_code=502)
+
+    question = str(data.get("question", "")).strip()
+    raw_options = data.get("options")
+    if not question or not isinstance(raw_options, list) or len(raw_options) < 4:
+        raise GeminiServiceError(
+            "AI failed to generate a valid 4-option multiple-choice question. Please try again.",
+            status_code=502,
+        )
+
+    labels = ["A", "B", "C", "D"]
+    options: list[dict[str, str]] = []
+    for idx, label in enumerate(labels):
+        item = raw_options[idx]
+        if isinstance(item, dict):
+            opt_text = _clean_option_text(item.get("text", ""))
+        else:
+            opt_text = _clean_option_text(str(item))
+        if not opt_text:
+            raise GeminiServiceError(
+                "AI returned an empty multiple-choice option. Please try again.",
+                status_code=502,
+            )
+        options.append({"label": label, "text": opt_text})
+
+    raw_correct = str(data.get("correct_option", "")).strip().upper()
+    if raw_correct and raw_correct[0] in labels:
+        correct_option = raw_correct[0]
+    else:
+        raise GeminiServiceError(
+            "AI returned an invalid correct option key. Please try again.",
+            status_code=502,
+        )
+
+    explanation = str(data.get("explanation", "")).strip()
+    return {
+        "question": question,
+        "options": options,
+        "correct_option": correct_option,
+        "explanation": explanation,
+    }
+
+
 @app.post("/api/viva/question")
 async def api_viva_question(payload: VivaQuestionRequest):
     doc = await get_document(payload.document_id.strip())
@@ -463,14 +523,15 @@ async def api_viva_question(payload: VivaQuestionRequest):
         asked=asked_str,
         chunks=format_chunks_for_prompt(selected_chunks),
     )
-    question = await asyncio.to_thread(generate_text, prompt)
-    return {"question": question}
+    raw_json = await asyncio.to_thread(generate_json, prompt)
+    return _validate_viva_question_json(raw_json)
 
 
 def _validate_viva_eval_json(data: Any) -> dict:
     if not isinstance(data, dict):
         raise GeminiServiceError("Viva evaluation returned an unexpected format.", status_code=502)
 
+    is_correct = data.get("is_correct")
     try:
         raw_score = float(data.get("score", 0))
     except (TypeError, ValueError):
@@ -479,16 +540,79 @@ def _validate_viva_eval_json(data: Any) -> dict:
     if score.is_integer():
         score = int(score)
 
-    correct = str(data.get("correct", "")).strip() or "No matching points identified."
+    if is_correct is False or score == 0:
+        is_correct_bool = False
+        score = 0
+        correct = "Incorrect — your answer does not match the study material."
+    else:
+        is_correct_bool = True if is_correct is True or score >= 6 else False
+        correct = str(data.get("correct", "")).strip() or "No matching points identified."
+
     missing = str(data.get("missing", "")).strip() or "Nothing significant missing."
     model_answer = str(data.get("model_answer", "")).strip() or "Not available."
 
     return {
+        "is_correct": is_correct_bool,
         "score": score,
         "feedback": {
             "correct": correct,
             "missing": missing,
             "model_answer": model_answer,
+        },
+    }
+
+
+def _evaluate_mcq_deterministically(
+    answer: str,
+    options: list[VivaOption],
+    correct_option: str,
+    explanation: str | None,
+) -> dict:
+    correct_label = correct_option.strip().upper()[:1]
+    option_map = {opt.label.strip().upper()[:1]: opt.text.strip() for opt in options}
+    correct_text = option_map.get(correct_label, "")
+
+    ans_clean = answer.strip()
+    selected_label = ""
+    if len(ans_clean) == 1 and ans_clean.upper() in option_map:
+        selected_label = ans_clean.upper()
+    elif len(ans_clean) >= 2 and ans_clean[0].upper() in option_map and ans_clean[1] in (".", ")", ":"):
+        selected_label = ans_clean[0].upper()
+    else:
+        for lbl, txt in option_map.items():
+            if ans_clean.lower() == txt.lower():
+                selected_label = lbl
+                break
+
+    selected_text = option_map.get(selected_label, ans_clean)
+    is_right = selected_label == correct_label and bool(correct_label)
+    model_ans = f"Option {correct_label}: {correct_text}" if correct_text else f"Option {correct_label}"
+    if explanation and explanation.strip():
+        model_ans = f"{model_ans} — {explanation.strip()}"
+
+    if is_right:
+        return {
+            "is_correct": True,
+            "score": 10,
+            "feedback": {
+                "correct": f"Correct! You selected Option {selected_label}: {selected_text}.",
+                "missing": "None.",
+                "model_answer": model_ans,
+            },
+        }
+
+    chosen_desc = (
+        f"Option {selected_label}: {selected_text}"
+        if selected_label and selected_text
+        else ans_clean
+    )
+    return {
+        "is_correct": False,
+        "score": 0,
+        "feedback": {
+            "correct": f"Incorrect. You selected {chosen_desc}.",
+            "missing": f"The correct choice is Option {correct_label}: {correct_text}." if correct_text else f"The correct choice is Option {correct_label}.",
+            "model_answer": model_ans,
         },
     }
 
@@ -504,7 +628,15 @@ async def api_viva_evaluate(payload: VivaEvaluateRequest):
     if not question:
         raise HTTPException(status_code=400, detail="Viva question is required.")
     if not answer:
-        raise HTTPException(status_code=400, detail="Please enter your answer.")
+        raise HTTPException(status_code=400, detail="Please select an answer.")
+
+    if payload.correct_option and payload.options:
+        return _evaluate_mcq_deterministically(
+            answer=answer,
+            options=payload.options,
+            correct_option=payload.correct_option,
+            explanation=payload.explanation,
+        )
 
     chunks = await retrieve_top_chunks(
         query=question,

@@ -11,6 +11,10 @@
       totalQuestions: 5,
       currentIndex: 0,
       currentQuestion: "",
+      currentOptions: [],
+      currentCorrectOption: "",
+      currentExplanation: "",
+      selectedOption: "",
       askedQuestions: [],
       results: [],
     },
@@ -289,6 +293,23 @@
       feedbackCard.classList.add("d-none");
       document.getElementById("viva-progress-label").textContent = `Question ${v.currentIndex} of ${v.totalQuestions}`;
       document.getElementById("viva-question-text").textContent = v.currentQuestion;
+      const optionsList = document.getElementById("viva-options-list");
+      optionsList.innerHTML = (v.currentOptions || [])
+        .map(
+          (opt) => `
+          <label class="viva-option d-flex align-items-start gap-2 ${v.selectedOption === opt.label ? "is-selected" : ""}">
+            <input
+              type="radio"
+              class="form-check-input mt-1 viva-option-radio"
+              name="viva-mcq-option"
+              value="${escapeHtml(opt.label)}"
+              ${v.selectedOption === opt.label ? "checked" : ""}
+            >
+            <span><strong>${escapeHtml(opt.label)}.</strong> ${escapeHtml(opt.text)}</span>
+          </label>
+        `
+        )
+        .join("");
       primaryBtn.textContent = "Submit Answer";
       primaryBtn.disabled = false;
       return;
@@ -301,6 +322,14 @@
       answerBox.classList.add("d-none");
       feedbackCard.classList.remove("d-none");
       const last = v.results[v.results.length - 1];
+      const statusBadge = document.getElementById("viva-status-badge");
+      statusBadge.classList.remove("d-none", "badge-tag-dark");
+      if (last.is_correct) {
+        statusBadge.textContent = "Correct";
+        statusBadge.classList.add("badge-tag-dark");
+      } else {
+        statusBadge.textContent = "Incorrect";
+      }
       document.getElementById("viva-progress-label").textContent = `Question ${v.currentIndex} of ${v.totalQuestions}`;
       document.getElementById("viva-score-badge").textContent = `${last.score} / 10`;
       document.getElementById("viva-fb-correct").textContent = last.feedback.correct;
@@ -320,7 +349,8 @@
 
       const totalEarned = v.results.reduce((sum, item) => sum + (Number(item.score) || 0), 0);
       const maxTotal = v.results.length * 10;
-      document.getElementById("viva-summary-doc").textContent = v.documentName;
+      const correctCount = v.results.filter((item) => item.is_correct).length;
+      document.getElementById("viva-summary-doc").textContent = `${v.documentName} (${correctCount} of ${v.results.length} correct)`;
       document.getElementById("viva-total-score").textContent = `${totalEarned} / ${maxTotal}`;
 
       const listEl = document.getElementById("viva-summary-list");
@@ -330,12 +360,12 @@
           <div class="page-block mb-0">
             <div class="d-flex align-items-center justify-content-between mb-1">
               <strong>Q${idx + 1}: ${escapeHtml(item.question)}</strong>
-              <span class="badge-tag">${escapeHtml(item.score)} / 10</span>
+              <span class="badge-tag ${item.is_correct ? "badge-tag-dark" : ""}">${item.is_correct ? "Correct" : "Incorrect"} (${escapeHtml(item.score)} / 10)</span>
             </div>
-            <div class="text-muted-xs mb-1"><strong>Your answer:</strong> ${escapeHtml(item.answer)}</div>
-            <div class="text-muted-xs mb-1"><strong>Correct:</strong> ${escapeHtml(item.feedback.correct)}</div>
-            <div class="text-muted-xs mb-1"><strong>Missing:</strong> ${escapeHtml(item.feedback.missing)}</div>
-            <div class="text-muted-xs"><strong>Model answer:</strong> ${escapeHtml(item.feedback.model_answer)}</div>
+            <div class="text-muted-xs mb-1"><strong>Your choice:</strong> ${escapeHtml(item.answerDisplay)}</div>
+            <div class="text-muted-xs mb-1"><strong>Result:</strong> ${escapeHtml(item.feedback.correct)}</div>
+            <div class="text-muted-xs mb-1"><strong>Details:</strong> ${escapeHtml(item.feedback.missing)}</div>
+            <div class="text-muted-xs"><strong>Correct answer:</strong> ${escapeHtml(item.feedback.model_answer)}</div>
           </div>
         `
         )
@@ -357,9 +387,12 @@
       });
       state.viva.currentIndex += 1;
       state.viva.currentQuestion = data.question;
+      state.viva.currentOptions = Array.isArray(data.options) ? data.options : [];
+      state.viva.currentCorrectOption = data.correct_option || "";
+      state.viva.currentExplanation = data.explanation || "";
+      state.viva.selectedOption = "";
       state.viva.askedQuestions.push(data.question);
       state.viva.status = "awaiting_answer";
-      document.getElementById("viva-answer-input").value = "";
       updateVivaUI();
     } catch (err) {
       showAlert(err.message);
@@ -709,6 +742,17 @@
       }
     });
 
+    // Viva option selection
+    document.getElementById("viva-options-list").addEventListener("change", (e) => {
+      const radio = e.target.closest(".viva-option-radio");
+      if (!radio) return;
+      state.viva.selectedOption = radio.value;
+      document.querySelectorAll("#viva-options-list .viva-option").forEach((lbl) => {
+        const input = lbl.querySelector(".viva-option-radio");
+        lbl.classList.toggle("is-selected", Boolean(input && input.checked));
+      });
+    });
+
     // Viva Primary Action Button
     document.getElementById("viva-primary-btn").addEventListener("click", async () => {
       clearAlert();
@@ -727,6 +771,10 @@
         v.totalQuestions = Number(document.getElementById("viva-count-select").value) || 5;
         v.currentIndex = 0;
         v.currentQuestion = "";
+        v.currentOptions = [];
+        v.currentCorrectOption = "";
+        v.currentExplanation = "";
+        v.selectedOption = "";
         v.askedQuestions = [];
         v.results = [];
         await fetchNextVivaQuestion();
@@ -734,11 +782,13 @@
       }
 
       if (v.status === "awaiting_answer") {
-        const answer = document.getElementById("viva-answer-input").value.trim();
-        if (!answer) {
-          showAlert("Enter your answer before submitting.");
+        const selected = v.selectedOption;
+        if (!selected) {
+          showAlert("Select one option before submitting.");
           return;
         }
+        const selectedObj = (v.currentOptions || []).find((opt) => opt.label === selected);
+        const answerDisplay = selectedObj ? `${selectedObj.label}. ${selectedObj.text}` : selected;
         const primaryBtn = document.getElementById("viva-primary-btn");
         setButtonLoading(primaryBtn, true, "Evaluating...", "Submit Answer");
         try {
@@ -748,12 +798,17 @@
             body: JSON.stringify({
               document_id: v.documentId,
               question: v.currentQuestion,
-              answer,
+              answer: selected,
+              options: v.currentOptions,
+              correct_option: v.currentCorrectOption,
+              explanation: v.currentExplanation,
             }),
           });
           v.results.push({
             question: v.currentQuestion,
-            answer,
+            answer: selected,
+            answerDisplay,
+            is_correct: Boolean(evalData.is_correct),
             score: evalData.score,
             feedback: evalData.feedback,
           });

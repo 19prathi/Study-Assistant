@@ -333,6 +333,24 @@ body {
   background-color: #fafafa;
 }
 
+.viva-option {
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius);
+  padding: 9px 12px;
+  background-color: #fafafa;
+  cursor: pointer;
+}
+
+.viva-option:hover {
+  background-color: #f3f4f6;
+  border-color: #d1d5db;
+}
+
+.viva-option.is-selected {
+  background-color: #ffffff;
+  border-color: var(--black);
+}
+
 @media (max-width: 767.98px) {
   .main-content {
     padding: 14px;
